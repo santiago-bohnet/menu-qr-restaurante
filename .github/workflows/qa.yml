@@ -12,4 +12,4 @@ jobs:
         with:
           node-version: '22'
       - name: Revisar JavaScript, pantallas y QR
-        run: node --test tests/smoke.test.mjs
+        run: node --test tests/*.test.mjs
