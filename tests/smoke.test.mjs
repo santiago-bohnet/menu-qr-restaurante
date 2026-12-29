@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
 
-test("Pedido QR desde el cliente tras una carga vacía en mozo y administración",async()=>{
+async function setupQrOrder(qrError=null){
  const rows=[],nodes=new Map(),alerts=[];
  const el=id=>{
   if(!nodes.has(id))nodes.set(id,{value:"",textContent:""});
@@ -58,6 +58,7 @@ test("Pedido QR desde el cliente tras una carga vacía en mozo y administración
    assert.equal(name,"place_qr_order");
    assert.equal(p_token,"qr-mesa-7");
    assert.deepEqual(Array.from(p_items,item=>({...item})),[{id:15,quantity:2}]);
+   if(qrError)return {data:null,error:qrError};
    const quantity=p_items[0].quantity;
    rows.push({id:41,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
     order_items:[{product_name:"Asado",quantity}],subtotal:4500*quantity,created_at:"2026-01-01T12:00:00Z"});
@@ -68,7 +69,29 @@ test("Pedido QR desde el cliente tras una carga vacía en mozo y administración
  el("dialogo").showModal=()=>{el("dialogo").open=true};
  await new Script(source).runInNewContext(client);
  const event={preventDefault(){},stopImmediatePropagation(){}};
- await Promise.all([submit(event),submit(event)]);
+ return {rows,el,alerts,events,client,mozo,administrador,send:()=>submit(event)};
+}
+
+test("QR vencido conserva el carrito y no genera pedidos ni avisos en los paneles",async()=>{
+ const {rows,el,alerts,events,client,mozo,administrador,send}=await setupQrOrder({message:"QR vencido"});
+ const panels=["orders","tabla-pedidos","tabla-delivery"];
+ const before=panels.map(id=>el(id).innerHTML);
+ await send();
+ assert.match(el("estado").textContent,/No se pudo solicitar el pedido: QR vencido/);
+ assert.deepEqual(client.carrito,{15:2});
+ assert.equal(el("ver-pedido").disabled,false);
+ assert.ok(!el("dialogo").open);
+ assert.deepEqual(events,[]);
+ assert.equal(rows.length,0);
+ await mozo();
+ await administrador();
+ assert.deepEqual(panels.map(id=>el(id).innerHTML),before);
+ assert.deepEqual(alerts,[]);
+});
+
+test("Pedido QR desde el cliente tras una carga vacía en mozo y administración",async()=>{
+ const {rows,el,alerts,events,client,mozo,administrador,send}=await setupQrOrder();
+ await Promise.all([send(),send()]);
  assert.equal(rows.length,1,el("estado").textContent);
  assert.equal(el("dialogo").open,true);
  assert.match(el("nota").textContent,/pedido #41/);
