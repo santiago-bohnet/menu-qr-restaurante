@@ -1075,7 +1075,14 @@ mostrarCarrito();
     status.textContent="No se reenvió el pedido. Consultá al mozo para verificar si llegó.";
     return;
    }
-   const {data:id,error,status:rpcStatus}=await db.rpc("place_qr_order",{p_token:token,p_items:items});
+   let respuesta;
+   try{
+    respuesta=await db.rpc("place_qr_order",{p_token:token,p_items:items});
+   }catch{
+    // Sin respuesta de la RPC no sabemos si el servidor registró el pedido.
+    respuesta={status:0};
+   }
+   const {data:id,error,status:rpcStatus}=respuesta;
    // El pedido puede haberse guardado aunque la respuesta llegue vacía.
    const sinIdentificador=id==null || (typeof id==="string" && !id.trim());
    if(rpcStatus===0 || rpcStatus===502 || rpcStatus===504 || (!error && sinIdentificador)){
