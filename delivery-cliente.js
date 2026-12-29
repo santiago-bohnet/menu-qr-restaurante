@@ -7,6 +7,7 @@
  const {createClient}=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
  const db=createClient(window.BRASA_SUPABASE.url,window.BRASA_SUPABASE.publishableKey);
  let sending=false;
+ let unconfirmed=null;
  form.addEventListener("submit",async event=>{
   if(modoActual!=="domicilio")return;
   event.preventDefault();event.stopImmediatePropagation();
@@ -23,20 +24,28 @@
   const button=document.getElementById("ver-pedido");
   sending=true;button.disabled=true;state.textContent="Registrando tu solicitud de delivery…";
   try{
-   const {data:id,error}=await db.rpc("place_delivery_order",{
+   const request={
     p_items:chosen.map(p=>({id:p.id,quantity:carrito[p.id]})),
     p_name:name,p_phone:phone,p_address:address,
     p_reference:document.getElementById("referencias-entrega").value.trim(),
     p_zone:document.getElementById("zona-envio").value,
     p_payment_method:document.getElementById("metodo-pago").value,
     p_notes:document.getElementById("aclaraciones").value.trim()
-   });
+   };
+   const signature=JSON.stringify(request);
+   if(signature===unconfirmed&&!window.confirm("La solicitud podría estar registrada. ¿El restaurante confirmó que no llegó y querés reenviarla?")){
+    state.textContent="No se reenvió la solicitud. Consultá al restaurante para verificar si llegó.";
+    return;
+   }
+   unconfirmed=signature;
+   const {data:id,error}=await db.rpc("place_delivery_order",request);
    if(error)throw error;
    const validId=typeof id==="number"||(typeof id==="string"&&/^[1-9]\d*$/.test(id));
    if(!validId||!Number.isSafeInteger(Number(id))||Number(id)<1){
     state.textContent="No se recibió una confirmación válida. Consultá al restaurante antes de reenviar la solicitud.";
     return;
    }
+   unconfirmed=null;
    carrito={};mostrarCarrito();
    const dialog=document.getElementById("dialogo");
    document.getElementById("titulo-dialogo").textContent="✅ Solicitud de delivery recibida";
@@ -48,8 +57,8 @@
    if(note)note.textContent="Conservá el número de solicitud y el teléfono informado para consultar al local.";
    state.textContent="Solicitud #"+id+" enviada al restaurante.";
    if(!dialog.open)dialog.showModal();
-  }catch(error){
-   state.textContent="No se pudo registrar tu delivery: "+error.message+". Revisá los datos e intentá nuevamente.";
+  }catch{
+   state.textContent="No se pudo confirmar tu solicitud de delivery. Consultá al restaurante antes de reenviarla.";
   }finally{sending=false;button.disabled=false;mostrarCarrito()}
  },true);
 })();

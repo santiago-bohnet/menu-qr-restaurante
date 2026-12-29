@@ -9,9 +9,8 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
 
-test("Delivery solo vacía el carrito con un número de solicitud válido",async()=>{
+async function setupDelivery(rpc){
  const script=new Script(read("delivery-cliente.js").replace(/import\("https:[^"]+"\)/,"sdk"));
- for(const id of [true,[1],null,0,-1,1.5,"1e2","9007199254740992",42,"42"]){
   let submit;
   const nodes=new Map();
   function getElementById(key){
@@ -22,8 +21,38 @@ test("Delivery solo vacía el carrito con un número de solicitud válido",async
   const context={location:{search:""},URLSearchParams,document:{getElementById},
    window:{BRASA_SUPABASE:{}},modoActual:"domicilio",carrito:{1:2},
    seleccionados:()=>[{id:1}],mostrarCarrito(){},
-   sdk:{createClient:()=>({rpc:async()=>({data:id})})}};
+   sdk:{createClient:()=>({rpc})}};
   await script.runInNewContext(context);
+  return {context,getElementById,submit};
+}
+
+test("Delivery conserva el carrito y permite cancelar el reenvío si se pierde la respuesta tras guardar",async()=>{
+ const orders=[];
+ const {context,getElementById,submit}=await setupDelivery(async(_,request)=>{
+  orders.push(request);
+  if(orders.length===1)throw new Error("offline");
+  return {data:42};
+ });
+ const send=()=>submit({preventDefault(){},stopImmediatePropagation(){}});
+ let prompts=0;
+ context.window.confirm=()=>++prompts===2;
+ await send();
+ assert.match(getElementById("estado").textContent,/Consultá al restaurante/);
+ await send();
+ assert.equal(prompts,1);
+ assert.equal(orders.length,1);
+ assert.equal(context.carrito[1],2);
+ assert.equal(getElementById("ver-pedido").disabled,false);
+ assert.match(getElementById("estado").textContent,/No se reenvió/);
+ await send();
+ assert.equal(prompts,2);
+ assert.equal(orders.length,2);
+ assert.equal(context.carrito[1],undefined);
+});
+
+test("Delivery solo vacía el carrito con un número de solicitud válido",async()=>{
+ for(const id of [true,[1],null,0,-1,1.5,"1e2","9007199254740992",42,"42"]){
+  const {context,getElementById,submit}=await setupDelivery(async()=>({data:id}));
   await submit({preventDefault(){},stopImmediatePropagation(){}});
   const confirmed=id===42||id==="42";
   assert.equal(context.carrito[1],confirmed?undefined:2,JSON.stringify(id));
