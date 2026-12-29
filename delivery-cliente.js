@@ -32,7 +32,11 @@
     p_notes:document.getElementById("aclaraciones").value.trim()
    });
    if(error)throw error;
-   if(!Number.isSafeInteger(Number(id))||Number(id)<1)throw Error("No se recibió la confirmación del servidor");
+   const validId=typeof id==="number"||(typeof id==="string"&&/^[1-9]\d*$/.test(id));
+   if(!validId||!Number.isSafeInteger(Number(id))||Number(id)<1){
+    state.textContent="No se recibió una confirmación válida. Consultá al restaurante antes de reenviar la solicitud.";
+    return;
+   }
    carrito={};mostrarCarrito();
    const dialog=document.getElementById("dialogo");
    document.getElementById("titulo-dialogo").textContent="✅ Solicitud de delivery recibida";

@@ -9,6 +9,30 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
 
+test("Delivery solo vacía el carrito con un número de solicitud válido",async()=>{
+ const script=new Script(read("delivery-cliente.js").replace(/import\("https:[^"]+"\)/,"sdk"));
+ for(const id of [true,[1],null,0,-1,1.5,"1e2","9007199254740992",42,"42"]){
+  let submit;
+  const nodes=new Map();
+  function getElementById(key){
+   if(!nodes.has(key))nodes.set(key,{value:"12345678",addEventListener(_,fn){submit=fn},
+    querySelector:()=>null,showModal(){this.open=true}});
+   return nodes.get(key);
+  }
+  const context={location:{search:""},URLSearchParams,document:{getElementById},
+   window:{BRASA_SUPABASE:{}},modoActual:"domicilio",carrito:{1:2},
+   seleccionados:()=>[{id:1}],mostrarCarrito(){},
+   sdk:{createClient:()=>({rpc:async()=>({data:id})})}};
+  await script.runInNewContext(context);
+  await submit({preventDefault(){},stopImmediatePropagation(){}});
+  const confirmed=id===42||id==="42";
+  assert.equal(context.carrito[1],confirmed?undefined:2,JSON.stringify(id));
+  assert.equal(Boolean(getElementById("dialogo").open),confirmed);
+  assert.equal(getElementById("ver-pedido").disabled,false);
+  assert.match(getElementById("estado").textContent,confirmed?/#42 enviada/:/Consultá al restaurante/);
+ }
+});
+
 async function setupQrOrder(...qrErrors){
  const rows=[],nodes=new Map(),alerts=[];
  const el=id=>{
