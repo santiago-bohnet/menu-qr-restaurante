@@ -65,7 +65,7 @@ async function setupQrOrder(...qrErrors){
    const quantity=p_items[0].quantity;
    rows.push({id,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
     order_items:[{product_name:"Asado",quantity}],subtotal:4500*quantity,created_at:"2026-01-01T12:00:00Z"});
-   if(qrError?.responseLost)return {status:0,data:null,error:{message:"Failed to fetch"}};
+   if(qrError?.responseLost)return {status:qrError.status??0,data:null,error:{message:qrError.status===504?"Gateway Timeout":"Failed to fetch"}};
    return {data:id};
   }})
  };
@@ -137,8 +137,9 @@ test("QR sin conexión antes de guardar permite reenviar tras confirmar con el m
  assert.equal(rows.length,2);
 });
 
-test("QR sin respuesta tras guardar mantiene un único pedido si se cancela el reenvío",async()=>{
- const {rows,el,events,client,mozo,administrador,send}=await setupQrOrder({responseLost:true});
+for(const status of [0,504]){
+test(`QR sin respuesta tras guardar (estado ${status}) mantiene un único pedido si se cancela el reenvío`,async()=>{
+ const {rows,el,events,client,mozo,administrador,send}=await setupQrOrder({responseLost:true,status});
  await send();
  assert.equal(rows.length,1);
  assert.deepEqual(client.carrito,{15:2});
@@ -168,6 +169,7 @@ test("QR sin respuesta tras guardar mantiene un único pedido si se cancela el r
  assert.match(warning,/consultá al mozo.*duplicar/i);
  assert.doesNotMatch(warning,/Intentá nuevamente/i);
 });
+}
 
 test("Pedido QR desde el cliente tras una carga vacía en mozo y administración",async()=>{
  const {rows,el,alerts,events,client,mozo,administrador,send}=await setupQrOrder();
