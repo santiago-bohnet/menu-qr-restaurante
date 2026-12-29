@@ -1085,7 +1085,7 @@ mostrarCarrito();
    const {data:id,error,status:rpcStatus}=respuesta;
    // El pedido puede haberse guardado aunque la respuesta llegue vacía.
    const sinIdentificador=id==null || (typeof id==="string" && !id.trim());
-   if(rpcStatus===0 || rpcStatus===502 || rpcStatus===504 || (!error && sinIdentificador)){
+   if(rpcStatus===0 || [502,503,504].includes(rpcStatus) || (!error && sinIdentificador)){
     pendientesDeConfirmacion.add(clave);
     status.textContent="No recibimos confirmación del restaurante. Consultá al mozo antes de reenviar para evitar duplicar el pedido.";
     return;
