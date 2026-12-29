@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
 
-async function setupQrOrder(qrError=null){
+async function setupQrOrder(...qrErrors){
  const rows=[],nodes=new Map(),alerts=[];
  const el=id=>{
   if(!nodes.has(id))nodes.set(id,{value:"",textContent:""});
@@ -58,6 +58,7 @@ async function setupQrOrder(qrError=null){
    assert.equal(name,"place_qr_order");
    assert.equal(p_token,"qr-mesa-7");
    assert.deepEqual(Array.from(p_items,item=>({...item})),[{id:15,quantity:2}]);
+   const qrError=qrErrors.shift();
    if(qrError)return {data:null,error:qrError};
    const quantity=p_items[0].quantity;
    rows.push({id:41,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
@@ -87,6 +88,34 @@ test("QR vencido conserva el carrito y no genera pedidos ni avisos en los panele
  await administrador();
  assert.deepEqual(panels.map(id=>el(id).innerHTML),before);
  assert.deepEqual(alerts,[]);
+});
+
+test("Reintentar tras un fallo temporal previo al registro muestra un solo pedido QR en ambos paneles",async()=>{
+ const {rows,el,alerts,events,client,mozo,administrador,send}=await setupQrOrder({message:"Servicio temporalmente no disponible"});
+ await send();
+ assert.match(el("estado").textContent,/Servicio temporalmente no disponible/);
+ assert.deepEqual(client.carrito,{15:2});
+ assert.equal(el("ver-pedido").disabled,false);
+ assert.equal(rows.length,0);
+ assert.equal(events.length,0);
+ await mozo();
+ await administrador();
+ assert.equal(alerts.length,0);
+
+ await send();
+ assert.equal(rows.length,1,el("estado").textContent);
+ assert.deepEqual(Object.keys(client.carrito),[]);
+ assert.deepEqual(events.map(e=>[e.type,e.detail.id]),[["brasa:pedido-creado",41]]);
+ for(let refresh=0;refresh<2;refresh++){
+  await mozo();
+  await administrador();
+  for(const id of ["orders","tabla-pedidos"]){
+   assert.equal(el(id).innerHTML.match(/#41\b/g)?.length,1);
+   assert.match(el(id).innerHTML,/2 × Asado/);
+  }
+  for(const id of ["badge-pedidos","admin-nuevos-pedidos"])assert.equal(el(id).textContent,1);
+  assert.equal(alerts.length,1);
+ }
 });
 
 test("Pedido QR desde el cliente tras una carga vacía en mozo y administración",async()=>{
