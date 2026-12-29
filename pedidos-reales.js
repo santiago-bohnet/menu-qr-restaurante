@@ -6,7 +6,7 @@
  if(!box)return;
  const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const statuses=["Nuevo","Confirmado","Preparando","Listo","Entregado","Cancelado"];
- let lastIds="";
+ let lastIds=null;
  let refreshing=false;let lastMarkup="";
  async function deliverPush(){
   try{
@@ -30,7 +30,7 @@
    document.getElementById("count-ready").textContent=active.filter(p=>p.status==="Listo").length;
    document.getElementById("badge-pedidos").textContent=active.filter(p=>p.status==="Nuevo").length;
    const ids=active.filter(p=>p.status==="Nuevo").map(p=>p.id).sort().join(",");
-   if(lastIds&&ids!==lastIds&&ids.split(",").some(id=>id&&!lastIds.split(",").includes(id))){
+   if(lastIds!==null&&ids!==lastIds&&ids.split(",").some(id=>id&&!lastIds.split(",").includes(id))){
     document.getElementById("feedback").textContent="🔔 Nuevo pedido recibido en Supabase";
     if("Notification" in window&&Notification.permission==="granted")new Notification("Brasa & Corte · Nuevo pedido");
    }

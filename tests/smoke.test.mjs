@@ -9,6 +9,50 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
 
+test("Primer pedido de mesa tras una carga vacía en mozo y administración",async()=>{
+ const rows=[],nodes=new Map(),alerts=[];
+ const el=id=>{
+  if(!nodes.has(id))nodes.set(id,{value:"",textContent:""});
+  return nodes.get(id);
+ };
+ const db={from:table=>({
+  data:table==="orders"?rows.slice():[],
+  select(){return this},
+  eq(key,value){this.data=this.data.filter(row=>row[key]===value);return this},
+  order(){return this},
+  limit(n){this.data=this.data.slice(0,n);return this}
+ })};
+ class Notification{
+  static permission="granted";
+  constructor(title){alerts.push(title)}
+ }
+ const context={db,document:{getElementById:el,querySelectorAll:()=>[],dispatchEvent(){}},
+  Notification,window:{Notification},CustomEvent,URLSearchParams,location:{search:""}};
+ const waiter=read("pedidos-reales.js"),admin=read("admin-supabase.js");
+ const mozo=new Script("(()=>{"+waiter.slice(waiter.indexOf("const box="),waiter.indexOf("box.addEventListener"))+"return refresh})()")
+  .runInNewContext(context);
+ const administrador=new Script(admin.slice(admin.indexOf("const el="),admin.indexOf("const {createClient}"))+
+  admin.slice(admin.indexOf("let products="),admin.indexOf("async function change("))+"refresh")
+  .runInNewContext(context);
+ await mozo();
+ await administrador();
+ assert.equal(alerts.length,0);
+ const pedido={id:41,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
+  order_items:[{product_name:"Asado",quantity:2}],subtotal:9000,created_at:"2026-01-01T12:00:00Z"};
+ rows.push(pedido,{...pedido,id:42,kind:"delivery",restaurant_tables:null});
+ await mozo();
+ await administrador();
+ assert.equal(el("toast").textContent,"");
+ assert.match(el("orders").innerHTML,/Pedido #41 · Mesa 7.*2 × Asado/);
+ assert.match(el("tabla-pedidos").innerHTML,/#41<\/td><td>7<\/td>.*2 × Asado/);
+ for(const id of ["orders","tabla-pedidos"])assert.doesNotMatch(el(id).innerHTML,/#42/);
+ assert.match(el("tabla-delivery").innerHTML,/#42/);
+ for(const id of ["badge-pedidos","admin-nuevos-pedidos"])assert.equal(el(id).textContent,1);
+ assert.equal(alerts.length,1);
+ await mozo();
+ assert.equal(alerts.length,1);
+});
+
 test("Admin avisa una sola vez por cada delivery nuevo después de la carga inicial",async()=>{
  const source=read("admin-supabase.js");
  const refreshCode=source.slice(source.indexOf("async function refresh("),source.indexOf("async function change("));
