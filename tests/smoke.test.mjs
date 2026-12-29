@@ -59,6 +59,7 @@ async function setupQrOrder(...qrErrors){
    assert.equal(p_token,"qr-mesa-7");
    assert.deepEqual(Array.from(p_items,item=>({...item})),[{id:15,quantity:2}]);
    const qrError=qrErrors.shift();
+   if(qrError?.connectionLost)return {status:0,data:null,error:{message:"Failed to fetch"}};
    if(qrError && !qrError.responseLost)return {data:null,error:qrError};
    const id=41+rows.length;
    const quantity=p_items[0].quantity;
@@ -120,7 +121,23 @@ test("Reintentar tras un fallo temporal previo al registro muestra un solo pedid
  }
 });
 
-test("QR sin respuesta tras guardar advierte del riesgo de duplicar antes de reenviar",async()=>{
+test("QR sin conexión antes de guardar permite reenviar tras confirmar con el mozo",async()=>{
+ const {rows,client,events,send}=await setupQrOrder({connectionLost:true});
+ await send();
+ assert.equal(rows.length,0);
+ let consultas=0;
+ client.window.confirm=()=>{consultas++;return true};
+ await send();
+ assert.equal(consultas,1);
+ assert.deepEqual(rows.map(row=>row.id),[41]);
+ assert.deepEqual(events.map(event=>event.detail.id),[41]);
+ client.carrito={15:2};
+ await send();
+ assert.equal(consultas,1);
+ assert.equal(rows.length,2);
+});
+
+test("QR sin respuesta tras guardar mantiene un único pedido si se cancela el reenvío",async()=>{
  const {rows,el,events,client,mozo,administrador,send}=await setupQrOrder({responseLost:true});
  await send();
  assert.equal(rows.length,1);
@@ -131,14 +148,22 @@ test("QR sin respuesta tras guardar advierte del riesgo de duplicar antes de ree
  await administrador();
  for(const panel of ["orders","tabla-pedidos"])assert.match(el(panel).innerHTML,/#41\b/);
 
- // Sin deduplicación en la RPC simulada, el reenvío manual crea otro pedido.
+ const consultas=[];
+ client.window.confirm=mensaje=>{consultas.push(mensaje);return false};
  await send();
- assert.deepEqual(rows.map(row=>row.id),[41,42]);
- assert.deepEqual(events.map(event=>event.detail.id),[42]);
+ await send();
+ assert.equal(consultas.length,2);
+ assert.match(consultas[0],/mozo confirmó/i);
+ assert.match(el("estado").textContent,/No se reenvió/);
+ assert.deepEqual(client.carrito,{15:2});
+ assert.equal(el("ver-pedido").disabled,false);
+ assert.deepEqual(rows.map(row=>row.id),[41]);
+ assert.deepEqual(events,[]);
  await mozo();
  await administrador();
  for(const panel of ["orders","tabla-pedidos"]){
-  for(const id of [41,42])assert.ok(el(panel).innerHTML.includes("#"+id));
+  assert.equal(el(panel).innerHTML.match(/#41\b/g)?.length,1);
+  assert.doesNotMatch(el(panel).innerHTML,/#42\b/);
  }
  assert.match(warning,/consultá al mozo.*duplicar/i);
  assert.doesNotMatch(warning,/Intentá nuevamente/i);

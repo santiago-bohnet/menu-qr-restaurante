@@ -1057,6 +1057,7 @@ mostrarCarrito();
  const db=createClient(window.BRASA_SUPABASE.url,window.BRASA_SUPABASE.publishableKey);
  const form=document.getElementById("formulario");
  let sending=false;
+ const pendientesDeConfirmacion=new Set();
  form.addEventListener("submit",async function(e){
   e.preventDefault();e.stopImmediatePropagation();
   if(sending)return;
@@ -1068,12 +1069,20 @@ mostrarCarrito();
   status.textContent="Enviando pedido al restaurante…";
   try{
    const items=selected.map(p=>({id:p.id,quantity:carrito[p.id]}));
+   const clave=JSON.stringify([...items].sort((a,b)=>String(a.id).localeCompare(String(b.id))));
+   if(pendientesDeConfirmacion.has(clave) &&
+      !window.confirm("Este pedido podría estar registrado. ¿El mozo confirmó que no llegó y querés reenviarlo?")){
+    status.textContent="No se reenvió el pedido. Consultá al mozo para verificar si llegó.";
+    return;
+   }
    const {data:id,error,status:rpcStatus}=await db.rpc("place_qr_order",{p_token:token,p_items:items});
    if(rpcStatus===0){
+    pendientesDeConfirmacion.add(clave);
     status.textContent="No recibimos confirmación del restaurante. Consultá al mozo antes de reenviar para evitar duplicar el pedido.";
     return;
    }
    if(error)throw error;
+   pendientesDeConfirmacion.delete(clave);
    carrito={};mostrarCarrito();
    document.getElementById("titulo-dialogo").textContent="✅ Pedido solicitado";
    const dialog=document.getElementById("dialogo");
