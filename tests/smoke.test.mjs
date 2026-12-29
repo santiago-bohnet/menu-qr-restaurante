@@ -59,11 +59,13 @@ async function setupQrOrder(...qrErrors){
    assert.equal(p_token,"qr-mesa-7");
    assert.deepEqual(Array.from(p_items,item=>({...item})),[{id:15,quantity:2}]);
    const qrError=qrErrors.shift();
-   if(qrError)return {data:null,error:qrError};
+   if(qrError && !qrError.responseLost)return {data:null,error:qrError};
+   const id=41+rows.length;
    const quantity=p_items[0].quantity;
-   rows.push({id:41,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
+   rows.push({id,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
     order_items:[{product_name:"Asado",quantity}],subtotal:4500*quantity,created_at:"2026-01-01T12:00:00Z"});
-   return {data:41};
+   if(qrError?.responseLost)return {status:0,data:null,error:{message:"Failed to fetch"}};
+   return {data:id};
   }})
  };
  el("dialogo").querySelector=()=>el("nota");
@@ -116,6 +118,30 @@ test("Reintentar tras un fallo temporal previo al registro muestra un solo pedid
   for(const id of ["badge-pedidos","admin-nuevos-pedidos"])assert.equal(el(id).textContent,1);
   assert.equal(alerts.length,1);
  }
+});
+
+test("QR sin respuesta tras guardar advierte del riesgo de duplicar antes de reenviar",async()=>{
+ const {rows,el,events,client,mozo,administrador,send}=await setupQrOrder({responseLost:true});
+ await send();
+ assert.equal(rows.length,1);
+ assert.deepEqual(client.carrito,{15:2});
+ assert.equal(events.length,0);
+ const warning=el("estado").textContent;
+ await mozo();
+ await administrador();
+ for(const panel of ["orders","tabla-pedidos"])assert.match(el(panel).innerHTML,/#41\b/);
+
+ // Sin deduplicación en la RPC simulada, el reenvío manual crea otro pedido.
+ await send();
+ assert.deepEqual(rows.map(row=>row.id),[41,42]);
+ assert.deepEqual(events.map(event=>event.detail.id),[42]);
+ await mozo();
+ await administrador();
+ for(const panel of ["orders","tabla-pedidos"]){
+  for(const id of [41,42])assert.ok(el(panel).innerHTML.includes("#"+id));
+ }
+ assert.match(warning,/consultá al mozo.*duplicar/i);
+ assert.doesNotMatch(warning,/Intentá nuevamente/i);
 });
 
 test("Pedido QR desde el cliente tras una carga vacía en mozo y administración",async()=>{

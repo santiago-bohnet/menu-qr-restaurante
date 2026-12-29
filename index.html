@@ -1068,7 +1068,11 @@ mostrarCarrito();
   status.textContent="Enviando pedido al restaurante…";
   try{
    const items=selected.map(p=>({id:p.id,quantity:carrito[p.id]}));
-   const {data:id,error}=await db.rpc("place_qr_order",{p_token:token,p_items:items});
+   const {data:id,error,status:rpcStatus}=await db.rpc("place_qr_order",{p_token:token,p_items:items});
+   if(rpcStatus===0){
+    status.textContent="No recibimos confirmación del restaurante. Consultá al mozo antes de reenviar para evitar duplicar el pedido.";
+    return;
+   }
    if(error)throw error;
    carrito={};mostrarCarrito();
    document.getElementById("titulo-dialogo").textContent="✅ Pedido solicitado";
