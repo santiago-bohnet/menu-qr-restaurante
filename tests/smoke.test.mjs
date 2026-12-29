@@ -65,7 +65,11 @@ async function setupQrOrder(...qrErrors){
    const quantity=p_items[0].quantity;
    rows.push({id,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
     order_items:[{product_name:"Asado",quantity}],subtotal:4500*quantity,created_at:"2026-01-01T12:00:00Z"});
-   if(qrError?.responseLost)return {status:qrError.status??0,data:null,error:{message:qrError.status===504?"Gateway Timeout":"Failed to fetch"}};
+   if(qrError?.responseLost){
+    const status=qrError.status??0;
+    const message={502:"Bad Gateway",504:"Gateway Timeout"}[status]??"Failed to fetch";
+    return {status,data:null,error:{message}};
+   }
    return {data:id};
   }})
  };
@@ -137,7 +141,7 @@ test("QR sin conexión antes de guardar permite reenviar tras confirmar con el m
  assert.equal(rows.length,2);
 });
 
-for(const status of [0,504]){
+for(const status of [0,502,504]){
 test(`QR sin respuesta tras guardar (estado ${status}) mantiene un único pedido si se cancela el reenvío`,async()=>{
  const {rows,el,events,client,mozo,administrador,send}=await setupQrOrder({responseLost:true,status});
  await send();
