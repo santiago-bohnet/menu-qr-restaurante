@@ -1076,8 +1076,8 @@ mostrarCarrito();
     return;
    }
    const {data:id,error,status:rpcStatus}=await db.rpc("place_qr_order",{p_token:token,p_items:items});
-   // El gateway puede devolver 502 o 504 después de guardar el pedido.
-   if(rpcStatus===0 || rpcStatus===502 || rpcStatus===504){
+   // El pedido puede haberse guardado aunque la respuesta llegue vacía.
+   if(rpcStatus===0 || rpcStatus===502 || rpcStatus===504 || (!error && id==null)){
     pendientesDeConfirmacion.add(clave);
     status.textContent="No recibimos confirmación del restaurante. Consultá al mozo antes de reenviar para evitar duplicar el pedido.";
     return;
