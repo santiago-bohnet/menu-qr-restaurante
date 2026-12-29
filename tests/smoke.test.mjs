@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
 
-test("Primer pedido de mesa tras una carga vacía en mozo y administración",async()=>{
+test("Pedido QR desde el cliente tras una carga vacía en mozo y administración",async()=>{
  const rows=[],nodes=new Map(),alerts=[];
  const el=id=>{
   if(!nodes.has(id))nodes.set(id,{value:"",textContent:""});
@@ -37,9 +37,44 @@ test("Primer pedido de mesa tras una carga vacía en mozo y administración",asy
  await mozo();
  await administrador();
  assert.equal(alerts.length,0);
- const pedido={id:41,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
-  order_items:[{product_name:"Asado",quantity:2}],subtotal:9000,created_at:"2026-01-01T12:00:00Z"};
- rows.push(pedido,{...pedido,id:42,kind:"delivery",restaurant_tables:null});
+ // Ejecutar el formulario de la carta con el mismo almacenamiento que ambos paneles.
+ const html=read("index.html");
+ const start=html.indexOf("(async function()",html.indexOf("/* Pedidos reales: QR"));
+ assert.ok(start>=0);
+ const source=html.slice(start,html.indexOf("</script>",start))
+  .replace(/const \{createClient\}=await import\([^)]+\);/,"");
+ let submit;
+ el("formulario").addEventListener=(type,handler,capture)=>{
+  assert.equal(type,"submit");
+  assert.equal(capture,true);
+  submit=handler;
+ };
+ const events=[];
+ const client={
+  document:context.document,URLSearchParams,CustomEvent,location:{search:"?token=qr-mesa-7"},
+  window:{BRASA_SUPABASE:{},dispatchEvent:event=>events.push(event)},
+  carrito:{15:2},seleccionados:()=>[{id:15}],mostrarCarrito(){},
+  createClient:()=>({rpc:async(name,{p_token,p_items})=>{
+   assert.equal(name,"place_qr_order");
+   assert.equal(p_token,"qr-mesa-7");
+   assert.deepEqual(Array.from(p_items,item=>({...item})),[{id:15,quantity:2}]);
+   const quantity=p_items[0].quantity;
+   rows.push({id:41,kind:"local",status:"Nuevo",restaurant_tables:{number:7},
+    order_items:[{product_name:"Asado",quantity}],subtotal:4500*quantity,created_at:"2026-01-01T12:00:00Z"});
+   return {data:41};
+  }})
+ };
+ el("dialogo").querySelector=()=>el("nota");
+ el("dialogo").showModal=()=>{el("dialogo").open=true};
+ await new Script(source).runInNewContext(client);
+ const event={preventDefault(){},stopImmediatePropagation(){}};
+ await Promise.all([submit(event),submit(event)]);
+ assert.equal(rows.length,1,el("estado").textContent);
+ assert.equal(el("dialogo").open,true);
+ assert.match(el("nota").textContent,/pedido #41/);
+ assert.deepEqual(Object.keys(client.carrito),[]);
+ assert.deepEqual(events.map(e=>[e.type,e.detail.id]),[["brasa:pedido-creado",41]]);
+ rows.push({...rows[0],id:42,kind:"delivery",restaurant_tables:null});
  await mozo();
  await administrador();
  assert.equal(el("toast").textContent,"");
