@@ -4,9 +4,40 @@ import {readFileSync,readdirSync,existsSync} from "node:fs";
 import {join} from "node:path";
 import {Script} from "node:vm";
 
-const root=new URL("../",import.meta.url).pathname;
+import {fileURLToPath} from "node:url";
+const root=fileURLToPath(new URL("../",import.meta.url));
 const read=name=>readFileSync(join(root,name),"utf8");
 const files=readdirSync(root);
+
+test("Admin avisa una sola vez por cada delivery nuevo después de la carga inicial",async()=>{
+ const source=read("admin-supabase.js");
+ const refreshCode=source.slice(source.indexOf("async function refresh("),source.indexOf("async function change("));
+ const rows=[{id:1,kind:"delivery",status:"Nuevo"}];
+ const events=[];
+ const db={from:table=>({
+  select(){return this},
+  eq(){return this},
+  order(){return this},
+  limit(){assert.equal(table,"orders");return {data:rows.slice()}}
+ })};
+ const refresh=new Script(`
+  let products,tables,orders,bills,refreshing=false,mutating=false,deliveryBaseline=null;
+  ${refreshCode}
+  refresh
+ `).runInNewContext({
+  db,CustomEvent,render(){},say:message=>assert.fail(message),
+  document:{dispatchEvent:event=>events.push([event.type,Array.from(event.detail.ids)])}
+ });
+ await refresh();
+ assert.deepEqual(events,[]);
+ rows.push({id:2,kind:"local",status:"Nuevo"},{id:3,kind:"delivery",status:"Confirmado"},
+           {id:4,kind:"delivery",status:"Nuevo"},{id:5,kind:"delivery",status:"Nuevo"});
+ await refresh();
+ assert.deepEqual(events,[["brasa:new-delivery",[4,5]]]);
+ await refresh();
+ assert.equal(events.length,1);
+});
+
 for(const path of files.filter(name=>name.endsWith(".js"))){
  test("Sintaxis JavaScript: "+path,()=>{
   assert.doesNotThrow(()=>new Script(read(path),{filename:path}));
